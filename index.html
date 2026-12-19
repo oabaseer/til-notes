@@ -1,0 +1,802 @@
+<!doctype html>
+<html lang="ur" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#126b72">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>کتاب کے نوٹس — شجرہ (Cloud Sync)</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+:root{
+  --bg:#f5f7fb;--card:#fff;--ink:#213347;--muted:#64748b;--edge:#d7e1eb;
+  --teal:#126b72;--teal-dark:#0d545a;--warn:#aa3139;--ok:#168165;
+  --accent-bg:#f7fbfb;--accent-border:#b7d5d9;
+}
+*{box-sizing:border-box}
+body{
+  background:var(--bg);color:var(--ink);margin:0;
+  font:16px/1.65 system-ui,"Noto Naskh Arabic","Noto Nastaliq Urdu",sans-serif;
+  padding-bottom:env(safe-area-inset-bottom,16px);
+}
+header{
+  background:#fff;border-bottom:1px solid var(--edge);
+  padding:14px max(12px,calc((100vw - 960px)/2));
+  position:sticky;top:0;z-index:20;box-shadow:0 1px 4px rgba(0,0,0,.04);
+}
+.header-top{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+h1{font-size:1.25rem;margin:0}
+.sync-pill{
+  font-size:.76rem;padding:3px 10px;border-radius:999px;
+  border:1px solid var(--edge);background:#f8fafc;color:var(--muted);
+  display:inline-flex;align-items:center;gap:5px;white-space:nowrap;
+}
+.sync-pill.ok{background:#ecfdf5;border-color:#a7f3d0;color:#065f46}
+.sync-pill.saving{background:#fefce8;border-color:#fde68a;color:#854d0e}
+.sync-pill.err{background:#fef2f2;border-color:#fecaca;color:#991b1b}
+main{max-width:960px;margin:auto;padding:12px}
+.toolbar{display:flex;gap:7px;flex-wrap:wrap;align-items:center;margin:8px 0}
+button,input,textarea,select{
+  font:inherit;color:inherit;border-radius:8px;
+  border:1px solid #c8d6e1;background:#fff;padding:7px 9px;
+}
+button{cursor:pointer;white-space:nowrap}
+button:hover{background:#e9f4f5}
+button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{
+  outline:2px solid #0794a8;outline-offset:2px;
+}
+.primary{background:var(--teal);color:#fff;border-color:var(--teal)}
+.primary:hover{background:var(--teal-dark)}
+.danger{color:var(--warn)}
+.grow{flex:1;min-width:130px}
+#bookSelect{min-width:160px;max-width:100%}
+#search{min-width:160px;flex:1}
+.status{font-size:.78rem;color:var(--muted);margin:5px 0 0}
+.item{margin:7px 0}
+.children{margin-right:16px;padding-right:12px;border-right:2px solid var(--accent-border)}
+.node{border:1px solid var(--edge);background:var(--card);border-radius:10px;overflow:hidden}
+.head{display:flex;align-items:center;gap:5px;padding:7px}
+.heading{font-weight:650;flex:1;min-width:0;overflow-wrap:anywhere;cursor:pointer}
+.toggle{width:34px;padding:3px 0;flex-shrink:0}
+.actions{display:flex;gap:3px;flex-wrap:wrap}
+.actions button{font-size:.79rem;padding:3px 7px}
+.actions .danger{border-color:#eed3d5}
+.details{border-top:1px solid #e9eef2;background:#fcfdff;padding:10px}
+.details label{display:block;font-size:.82rem;color:var(--muted);margin-top:4px}
+.matan-input,.tarkeeb-input{
+  background:var(--accent-bg);border-color:var(--accent-border);
+  font-family:"Noto Naskh Arabic","Amiri",serif;font-size:1.05rem;
+}
+.tarkeeb-input{background:#fbfaf5;border-color:#e2d9b8}
+textarea{
+  display:block;width:100%;min-height:60px;resize:vertical;
+  line-height:1.9;direction:rtl;text-align:right;margin:4px 0 10px;
+}
+.mark{color:var(--ok);font-size:12px}
+.empty{padding:20px;background:#fff;border:1px dashed var(--edge);border-radius:10px}
+.instructions{font-size:.85rem;color:var(--muted);margin-top:14px}
+.quiz-section{margin-top:12px;padding-top:10px;border-top:1px dashed #c8d6e1}
+.quiz-header{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+.quiz-card{border:1px solid var(--edge);background:#fff;border-radius:8px;padding:9px;margin-bottom:8px}
+.quiz-q-row{display:flex;gap:6px;align-items:flex-start}
+.quiz-q-row textarea{margin:0;min-height:42px;flex:1}
+.quiz-ans-box{margin-top:8px;padding-top:8px;border-top:1px solid #eef3f7;display:none}
+.quiz-ans-box.show{display:block}
+.quiz-ans-box textarea{margin:4px 0 0;min-height:44px;background:#f8fcfb;border-color:var(--accent-border)}
+.quiz-btn{font-size:.8rem;padding:4px 8px}
+
+/* Modal for Supabase Setup */
+.modal-backdrop{
+  position:fixed;inset:0;background:rgba(15,23,42,.45);
+  display:none;align-items:center;justify-content:center;padding:16px;z-index:100;
+}
+.modal-backdrop.open{display:flex}
+.modal{
+  background:#fff;border-radius:12px;max-width:520px;width:100%;
+  padding:18px;box-shadow:0 12px 32px rgba(0,0,0,.18);direction:ltr;text-align:left;
+  font-family:system-ui,sans-serif;font-size:.92rem;
+}
+.modal h2{margin:0 0 8px;font-size:1.15rem}
+.modal p{color:var(--muted);font-size:.84rem;margin:0 0 12px;line-height:1.45}
+.modal label{display:block;font-size:.8rem;font-weight:600;margin:8px 0 3px}
+.modal input{width:100%;direction:ltr;text-align:left}
+.modal-actions{display:flex;gap:8px;justify-content:flex-end;margin-top:14px}
+
+@media(max-width:540px){
+  .children{margin-right:7px;padding-right:7px}
+  .head{gap:3px;padding:6px 4px}
+  .actions button{font-size:.74rem;padding:3px 5px}
+  header{padding:10px 12px}
+}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="header-top">
+    <h1 id="pageTitle">کتاب کے نوٹس — شجرہ</h1>
+    <div style="display:flex;gap:6px;align-items:center">
+      <span id="syncBadge" class="sync-pill">آف لائن</span>
+      <button id="openSettings" title="Supabase Cloud Sync Settings">⚙ سنک</button>
+    </div>
+  </div>
+  <div class="toolbar">
+    <label for="bookSelect">کتاب:</label>
+    <select id="bookSelect" class="grow"></select>
+    <button id="newBook" class="primary">＋ نئی کتاب</button>
+    <button id="renameBook">✎ نام بدلیں</button>
+    <button id="deleteBook" class="danger">🗑 حذف</button>
+  </div>
+  <div class="toolbar">
+    <input id="search" placeholder="عنوان، متن، تعریف یا ترکیب تلاش کریں…" aria-label="Search">
+    <button id="expandAll">سب کھولیں</button>
+    <button id="collapseAll">سب بند کریں</button>
+    <button id="addRoot" class="primary">＋ بنیادی عنوان</button>
+  </div>
+  <div class="toolbar">
+    <button id="pullCloud" title="Refresh from Supabase">↻ تازہ کریں</button>
+    <button id="pushCloud" class="primary" title="Force save current book to Supabase">☁ محفوظ کریں</button>
+    <button id="importJson">JSON درآمد</button>
+    <input id="pickJson" type="file" accept=".json,application/json" hidden>
+    <button id="exportJson">JSON بیک اپ</button>
+    <button id="exportTxt">TXT</button>
+  </div>
+  <div id="status" class="status" role="status" aria-live="polite">
+    تبدیلیاں خود محفوظ ہوتی ہیں۔ دونوں آلات (فون/ٹیبلیٹ) کے لیے ⚙ سنک میں Supabase کی تفصیلات درج کریں۔
+  </div>
+</header>
+
+<main>
+  <div id="tree"></div>
+  <p class="instructions">
+    نوٹ: کسی عنوان پر ＋ دبانے سے اس کے اندر ذیلی عنوان بنے گا۔ <code>tarkeeb</code> فیلڈ اب محفوظ اور قابلِ ترمیم ہے۔
+  </p>
+</main>
+
+<!-- Supabase Config Modal -->
+<div id="settingsModal" class="modal-backdrop">
+  <div class="modal">
+    <h2>Supabase Cloud Sync</h2>
+    <p>Enter your Supabase Project URL and Anon Key once on your S26 Ultra and Tab S9 FE+. All books sync automatically to the same table.</p>
+    <label for="sbUrl">Project URL</label>
+    <input id="sbUrl" type="url" placeholder="https://xxxxxxxxxxxx.supabase.co">
+    <label for="sbKey">Anon Public Key</label>
+    <input id="sbKey" type="password" placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...">
+    <div id="sbTestMsg" style="font-size:.82rem;margin-top:8px;color:#64748b"></div>
+    <div class="modal-actions">
+      <button id="clearSb" class="danger" type="button">Disconnect</button>
+      <button id="closeSettings" type="button">Cancel</button>
+      <button id="saveSettings" class="primary" type="button">Save &amp; Sync</button>
+    </div>
+  </div>
+</div>
+
+<script>
+'use strict';
+
+// =========================================================================
+// OPTIONAL: Hardcode your Supabase credentials here before pushing to GitHub
+// (safe ONLY if you keep the repo private OR use Supabase RLS / auth).
+// Otherwise leave blank and paste them in the ⚙ Sync popup on each device.
+// =========================================================================
+const DEFAULT_SUPABASE_URL = '';
+const DEFAULT_SUPABASE_ANON_KEY = '';
+
+const LOCAL_STATE_KEY = 'urdu_arabic_book_notes_cloud_v2';
+const SB_CFG_KEY = 'urdu_arabic_book_notes_sb_cfg_v1';
+
+const $ = id => document.getElementById(id);
+const uid = () => (typeof crypto !== 'undefined' && crypto.randomUUID)
+  ? crypto.randomUUID()
+  : 'id_' + Date.now() + '_' + Math.random().toString(36).slice(2);
+
+const emptyBook = (title) => ({
+  id: uid(), title, tree: [], open: [], updated_at: new Date().toISOString()
+});
+const initialState = () => ({ version: 2, active: null, books: [] });
+
+let state = initialState();
+let searchText = '';
+let supabaseClient = null;
+let syncTimer = null;
+
+// Load local cache first for instant startup
+try {
+  const saved = JSON.parse(localStorage.getItem(LOCAL_STATE_KEY));
+  if (saved && Array.isArray(saved.books)) state = saved;
+  else {
+    // One-time fallback migration from v1 template localStorage
+    const legacy = JSON.parse(localStorage.getItem('urdu_arabic_book_notes_template_v1'));
+    if (legacy && Array.isArray(legacy.books) && legacy.books.length) {
+      state = {
+        version: 2,
+        active: legacy.active || legacy.books[0].id,
+        books: legacy.books.map(b => ({
+          ...b,
+          tree: normalizeTree(b.tree || []),
+          open: Array.isArray(b.open) ? b.open : [],
+          updated_at: b.updated_at || new Date().toISOString()
+        }))
+      };
+    }
+  }
+} catch (e) {}
+
+if (!state.books.length) {
+  const first = emptyBook('میری نئی کتاب');
+  state.books.push(first);
+  state.active = first.id;
+}
+if (!state.books.some(x => x.id === state.active)) state.active = state.books[0].id;
+
+function getBook() { return state.books.find(x => x.id === state.active); }
+
+function setBadge(kind, text) {
+  const el = $('syncBadge');
+  el.className = 'sync-pill' + (kind ? ' ' + kind : '');
+  el.textContent = text;
+}
+
+function setStatus(msg) { $('status').textContent = msg; }
+
+function loadSbConfig() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(SB_CFG_KEY));
+    if (saved && saved.url && saved.key) return saved;
+  } catch (e) {}
+  if (DEFAULT_SUPABASE_URL && DEFAULT_SUPABASE_ANON_KEY) {
+    return { url: DEFAULT_SUPABASE_URL, key: DEFAULT_SUPABASE_ANON_KEY };
+  }
+  return null;
+}
+
+function initSupabase() {
+  const cfg = loadSbConfig();
+  if (!cfg || !window.supabase) {
+    supabaseClient = null;
+    setBadge('', 'مقامی');
+    return false;
+  }
+  supabaseClient = window.supabase.createClient(cfg.url, cfg.key);
+  setBadge('ok', 'سنک فعال');
+  return true;
+}
+
+function saveLocal() {
+  try {
+    localStorage.setItem(LOCAL_STATE_KEY, JSON.stringify(state));
+  } catch (e) {
+    setStatus('براؤزر میں مقامی محفوظگی ناکام — کلاؤڈ یا JSON بیک اپ استعمال کریں۔');
+  }
+}
+
+// Debounced save: saves to localStorage immediately, pushes to Supabase after 1.2s
+function save(triggerCloud = true) {
+  const b = getBook();
+  if (b) b.updated_at = new Date().toISOString();
+  saveLocal();
+  if (triggerCloud && supabaseClient && b) {
+    setBadge('saving', 'محفوظ ہو رہا ہے…');
+    clearTimeout(syncTimer);
+    syncTimer = setTimeout(() => pushBookToCloud(b), 1200);
+  }
+}
+
+async function pushBookToCloud(b) {
+  if (!supabaseClient || !b) return;
+  try {
+    const payload = {
+      id: b.id,
+      title: b.title,
+      tree: b.tree,
+      open: b.open || [],
+      updated_at: b.updated_at || new Date().toISOString()
+    };
+    const { error } = await supabaseClient
+      .from('books')
+      .upsert(payload, { onConflict: 'id' });
+    if (error) throw error;
+    setBadge('ok', 'کلاؤڈ ✓');
+    setStatus(`«${b.title}» Supabase میں محفوظ ہو گئی (${new Date().toLocaleTimeString()})۔`);
+  } catch (err) {
+    setBadge('err', 'سنک خرابی');
+    setStatus('کلاؤڈ میں محفوظ نہیں ہو سکا: ' + (err.message || err));
+  }
+}
+
+async function deleteBookFromCloud(bookId) {
+  if (!supabaseClient) return;
+  try {
+    const { error } = await supabaseClient.from('books').delete().eq('id', bookId);
+    if (error) throw error;
+  } catch (err) {
+    setStatus('کلاؤڈ سے حذف نہیں ہو سکا: ' + (err.message || err));
+  }
+}
+
+async function pullAllFromCloud() {
+  if (!supabaseClient) {
+    setStatus('پہلے ⚙ سنک بٹن سے Supabase سیٹ کریں۔');
+    return;
+  }
+  setBadge('saving', 'لوڈ ہو رہا ہے…');
+  try {
+    const { data, error } = await supabaseClient
+      .from('books')
+      .select('id, title, tree, open, updated_at')
+      .order('updated_at', { ascending: false });
+    if (error) throw error;
+    if (Array.isArray(data) && data.length > 0) {
+      const prevActive = state.active;
+      state.books = data.map(row => ({
+        id: row.id,
+        title: row.title,
+        tree: normalizeTree(Array.isArray(row.tree) ? row.tree : []),
+        open: Array.isArray(row.open) ? row.open : [],
+        updated_at: row.updated_at || new Date().toISOString()
+      }));
+      state.active = state.books.some(x => x.id === prevActive)
+        ? prevActive
+        : state.books[0].id;
+      saveLocal();
+      render();
+      setBadge('ok', 'کلاؤڈ ✓');
+      setStatus(`${state.books.length} کتابیں کلاؤڈ سے تازہ کر دی گئیں۔`);
+    } else {
+      // Cloud table is empty; upload current local books automatically
+      setBadge('saving', 'پہلی اپ لوڈ…');
+      for (const b of state.books) await pushBookToCloud(b);
+      setBadge('ok', 'کلاؤڈ ✓');
+      setStatus('مقامی کتابیں کلاؤڈ پر منتقل کر دی گئیں۔');
+    }
+  } catch (err) {
+    setBadge('err', 'سنک خرابی');
+    setStatus('کلاؤڈ سے ڈیٹا نہیں مل سکا: ' + (err.message || err));
+  }
+}
+
+function walk(nodes, fn) {
+  for (const n of nodes) {
+    fn(n);
+    walk(n.children || [], fn);
+  }
+}
+
+function normalizeTree(tree) {
+  const seen = new Set();
+  function norm(nodes) {
+    return (Array.isArray(nodes) ? nodes : []).map(n => {
+      let id = String(n && n.id || '');
+      if (!id || seen.has(id)) id = uid();
+      seen.add(id);
+      // Preserve any unknown/future fields alongside standard ones
+      const known = {
+        id,
+        title: String(n.title || ''),
+        matan: String(n.matan || ''),
+        definition: String(n.definition || ''),
+        extra: String(n.extra || ''),
+        tarkeeb: String(n.tarkeeb || ''),
+        quiz: Array.isArray(n.quiz)
+          ? n.quiz.map(q => ({
+              question: String(q && q.question || ''),
+              answer: String(q && q.answer || '')
+            }))
+          : [],
+        children: norm(n.children || [])
+      };
+      return { ...n, ...known };
+    });
+  }
+  return norm(tree);
+}
+
+function validateTree(t) {
+  if (!Array.isArray(t)) return false;
+  let total = 0;
+  const seen = new Set();
+  function go(nodes, depth) {
+    if (depth > 80) return false;
+    for (const n of nodes) {
+      if (++total > 30000 || !n || typeof n.title !== 'string' || !Array.isArray(n.children)) return false;
+      const id = String(n.id || '');
+      if (id && seen.has(id)) return false;
+      if (id) seen.add(id);
+      if (!go(n.children, depth + 1)) return false;
+    }
+    return true;
+  }
+  return go(t, 0);
+}
+
+function button(label, cb, cls = '', tooltip = '') {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.textContent = label;
+  b.className = cls;
+  b.onclick = cb;
+  if (tooltip) b.title = tooltip;
+  return b;
+}
+
+function div(cls, text) {
+  const d = document.createElement('div');
+  d.className = cls;
+  if (text !== undefined) d.textContent = text;
+  return d;
+}
+
+function matches(n, q) {
+  return String(n.title || '').toLowerCase().includes(q)
+    || String(n.definition || '').toLowerCase().includes(q)
+    || String(n.extra || '').toLowerCase().includes(q)
+    || String(n.matan || '').toLowerCase().includes(q)
+    || String(n.tarkeeb || '').toLowerCase().includes(q)
+    || (Array.isArray(n.quiz) && n.quiz.some(x =>
+        String(x.question || '').toLowerCase().includes(q)
+        || String(x.answer || '').toLowerCase().includes(q)))
+    || (n.children || []).some(c => matches(c, q));
+}
+
+function refreshBookSelect() {
+  const s = $('bookSelect');
+  s.replaceChildren();
+  for (const b of state.books) {
+    const opt = document.createElement('option');
+    opt.value = b.id;
+    opt.textContent = b.title;
+    s.append(opt);
+  }
+  s.value = state.active;
+  $('pageTitle').textContent = getBook().title + ' — شجرۂ نوٹس';
+}
+
+function render() {
+  refreshBookSelect();
+  const target = $('tree');
+  target.replaceChildren();
+  const roots = getBook().tree;
+  if (!roots.length) {
+    target.append(div('empty', 'ابھی کوئی عنوان نہیں۔ اوپر «＋ بنیادی عنوان» یا «JSON درآمد» پر دبائیں۔'));
+    return;
+  }
+  if (searchText && !roots.some(n => matches(n, searchText))) {
+    target.append(div('empty', 'کوئی نتیجہ نہیں ملا'));
+    return;
+  }
+  for (const n of roots) drawNode(n, target);
+}
+
+function drawNode(n, parent) {
+  if (searchText && !matches(n, searchText)) return;
+  const b = getBook();
+  const expanded = !!searchText || b.open.includes(n.id);
+  const item = div('item');
+  const card = div('node');
+  const head = div('head');
+
+  function toggle() {
+    const set = new Set(b.open);
+    if (set.has(n.id)) set.delete(n.id);
+    else set.add(n.id);
+    b.open = [...set];
+    save(false);
+    render();
+  }
+
+  head.append(button(expanded ? '−' : '+', toggle, 'toggle', 'Expand or collapse'));
+  const heading = div('heading', n.title);
+  heading.onclick = toggle;
+  head.append(heading);
+  if (n.definition || n.matan || n.tarkeeb) head.append(div('mark', '✓'));
+
+  const actions = div('actions');
+  actions.append(button('✎', () => {
+    let title = prompt('عنوان تبدیل کریں / Edit heading', n.title);
+    if (title === null) return;
+    title = title.trim();
+    if (!title) return alert('عنوان خالی نہیں ہو سکتا');
+    n.title = title;
+    save();
+    render();
+  }, '', 'Edit heading'));
+
+  actions.append(button('＋', () => {
+    let title = prompt('نیا ذیلی عنوان / New subheading');
+    if (!title || !title.trim()) return;
+    n.children.push({
+      id: uid(), title: title.trim(),
+      matan: '', definition: '', extra: '', tarkeeb: '',
+      quiz: [], children: []
+    });
+    if (!b.open.includes(n.id)) b.open.push(n.id);
+    save();
+    render();
+  }, '', 'Add subheading'));
+
+  actions.append(button('🗑', () => {
+    let count = 0;
+    walk(n.children || [], () => count++);
+    const text = count
+      ? `Delete “${n.title}” and its ${count} nested headings?`
+      : `Delete “${n.title}” and its notes?`;
+    if (!confirm(text)) return;
+    function remove(nodes) {
+      const idx = nodes.findIndex(x => x.id === n.id);
+      if (idx >= 0) { nodes.splice(idx, 1); return true; }
+      for (const child of nodes) if (remove(child.children || [])) return true;
+      return false;
+    }
+    remove(b.tree);
+    const remaining = new Set();
+    walk(b.tree, x => remaining.add(x.id));
+    b.open = b.open.filter(id => remaining.has(id));
+    save();
+    render();
+  }, 'danger', 'Delete heading'));
+
+  head.append(actions);
+  card.append(head);
+
+  if (expanded) {
+    const detail = div('details');
+
+    const lm = document.createElement('label'); lm.textContent = 'متنِ عربی (اصل عبارت)';
+    const matanEl = document.createElement('textarea');
+    matanEl.className = 'matan-input'; matanEl.rows = 3;
+    matanEl.placeholder = 'عربی متن یہاں لکھیں…';
+    matanEl.value = n.matan || '';
+    matanEl.oninput = () => { n.matan = matanEl.value; save(); };
+    detail.append(lm, matanEl);
+
+    const l1 = document.createElement('label'); l1.textContent = 'تعریف / مختصر وضاحت (اردو یا عربی)';
+    const defEl = document.createElement('textarea');
+    defEl.rows = 2; defEl.placeholder = 'اپنی مختصر تعریف یہاں لکھیں…';
+    defEl.value = n.definition || '';
+    defEl.oninput = () => { n.definition = defEl.value; save(); };
+    detail.append(l1, defEl);
+
+    const l2 = document.createElement('label'); l2.textContent = 'اضافی نوٹ / مثال (اختیاری)';
+    const extraEl = document.createElement('textarea');
+    extraEl.rows = 2; extraEl.placeholder = 'اضافی نوٹس…';
+    extraEl.value = n.extra || '';
+    extraEl.oninput = () => { n.extra = extraEl.value; save(); };
+    detail.append(l2, extraEl);
+
+    const lt = document.createElement('label'); lt.textContent = 'ترکیب / اعراب (اختیاری)';
+    const tarkeebEl = document.createElement('textarea');
+    tarkeebEl.className = 'tarkeeb-input'; tarkeebEl.rows = 2;
+    tarkeebEl.placeholder = 'نحوی ترکیب یا اعراب یہاں لکھیں…';
+    tarkeebEl.value = n.tarkeeb || '';
+    tarkeebEl.oninput = () => { n.tarkeeb = tarkeebEl.value; save(); };
+    detail.append(lt, tarkeebEl);
+
+    if (!Array.isArray(n.quiz)) n.quiz = [];
+    const qSec = div('quiz-section');
+    const qHead = div('quiz-header');
+    const ql = document.createElement('label'); ql.textContent = 'کوئز / مشق (سوال و جواب)'; ql.style.margin = '0';
+    qHead.append(ql, button('＋ نیا سوال', () => {
+      n.quiz.push({ question: '', answer: '' });
+      save();
+      render();
+    }, 'quiz-btn'));
+    qSec.append(qHead);
+
+    n.quiz.forEach((qItem, idx) => {
+      const qCard = div('quiz-card');
+      const qLbl = document.createElement('label'); qLbl.textContent = `سوال ${idx + 1}`;
+      qCard.append(qLbl);
+      const qRow = div('quiz-q-row');
+      const qIn = document.createElement('textarea'); qIn.rows = 1;
+      qIn.placeholder = 'سوال لکھیں…'; qIn.value = qItem.question || '';
+      qIn.oninput = () => { qItem.question = qIn.value; save(); };
+      const ansBox = div('quiz-ans-box');
+      const ansToggle = button('جواب دیکھیں', () => {
+        const shown = ansBox.classList.toggle('show');
+        ansToggle.textContent = shown ? 'جواب چھپائیں' : 'جواب دیکھیں';
+      }, 'quiz-btn');
+      const delQ = button('🗑', () => {
+        n.quiz.splice(idx, 1);
+        save();
+        render();
+      }, 'quiz-btn danger', 'Delete question');
+      qRow.append(qIn, ansToggle, delQ);
+      qCard.append(qRow);
+      const aLbl = document.createElement('label'); aLbl.textContent = `جواب ${idx + 1}`;
+      const aIn = document.createElement('textarea'); aIn.rows = 2;
+      aIn.placeholder = 'جواب لکھیں…'; aIn.value = qItem.answer || '';
+      aIn.oninput = () => { qItem.answer = aIn.value; save(); };
+      ansBox.append(aLbl, aIn);
+      qCard.append(ansBox);
+      qSec.append(qCard);
+    });
+    detail.append(qSec);
+    card.append(detail);
+  }
+
+  item.append(card);
+  if (expanded && n.children && n.children.length) {
+    const children = div('children');
+    for (const child of n.children) drawNode(child, children);
+    item.append(children);
+  }
+  parent.append(item);
+}
+
+function fileName() {
+  return (getBook().title.trim().replace(/[\\/:*?"<>|]/g, '_').slice(0, 64) || 'Book-Notes');
+}
+
+function download(name, data, type) {
+  const url = URL.createObjectURL(new Blob([data], { type }));
+  const a = document.createElement('a');
+  a.href = url; a.download = name;
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 3000);
+}
+
+// Toolbar events
+$('newBook').onclick = () => {
+  const title = prompt('نئی کتاب کا نام / Book name');
+  if (!title || !title.trim()) return;
+  const b = emptyBook(title.trim());
+  state.books.push(b);
+  state.active = b.id;
+  searchText = ''; $('search').value = '';
+  save(); render();
+};
+
+$('renameBook').onclick = () => {
+  const title = prompt('کتاب کا نام تبدیل کریں', getBook().title);
+  if (!title || !title.trim()) return;
+  getBook().title = title.trim();
+  save(); render();
+};
+
+$('deleteBook').onclick = async () => {
+  const b = getBook();
+  if (!confirm(`Delete book “${b.title}” from this device AND Supabase cloud?`)) return;
+  const delId = b.id;
+  state.books = state.books.filter(x => x.id !== delId);
+  if (!state.books.length) state.books.push(emptyBook('میری نئی کتاب'));
+  state.active = state.books[0].id;
+  searchText = ''; $('search').value = '';
+  saveLocal(); render();
+  await deleteBookFromCloud(delId);
+};
+
+$('bookSelect').onchange = e => {
+  state.active = e.target.value;
+  searchText = ''; $('search').value = '';
+  saveLocal(); render();
+};
+
+$('addRoot').onclick = () => {
+  const name = prompt('نیا بنیادی عنوان / New top-level heading');
+  if (!name || !name.trim()) return;
+  const n = {
+    id: uid(), title: name.trim(),
+    matan: '', definition: '', extra: '', tarkeeb: '',
+    quiz: [], children: []
+  };
+  getBook().tree.push(n);
+  getBook().open.push(n.id);
+  save(); render();
+};
+
+$('search').oninput = e => { searchText = e.target.value.toLowerCase().trim(); render(); };
+
+$('expandAll').onclick = () => {
+  const ids = [];
+  walk(getBook().tree, n => ids.push(n.id));
+  getBook().open = ids;
+  save(false); render();
+};
+
+$('collapseAll').onclick = () => {
+  getBook().open = [];
+  save(false); render();
+};
+
+$('pullCloud').onclick = () => pullAllFromCloud();
+$('pushCloud').onclick = () => {
+  if (!supabaseClient) return setStatus('پہلے ⚙ سنک بٹن سے Supabase سیٹ کریں۔');
+  pushBookToCloud(getBook());
+};
+
+$('exportJson').onclick = () => download(
+  fileName() + '.json',
+  JSON.stringify({
+    format: 'rtl-book-notes', version: 2,
+    title: getBook().title, tree: getBook().tree,
+    open: getBook().open, exported: new Date().toISOString()
+  }, null, 2),
+  'application/json;charset=utf-8'
+);
+
+$('exportTxt').onclick = () => {
+  const lines = [];
+  function write(nodes, depth) {
+    for (const n of nodes) {
+      lines.push('\t'.repeat(depth) + n.title);
+      if (n.matan) lines.push('\t'.repeat(depth + 1) + 'متن: ' + n.matan.replace(/\n/g, ' '));
+      if (n.definition) lines.push('\t'.repeat(depth + 1) + 'تعریف: ' + n.definition.replace(/\n/g, ' '));
+      if (n.extra) lines.push('\t'.repeat(depth + 1) + 'نوٹ: ' + n.extra.replace(/\n/g, ' '));
+      if (n.tarkeeb) lines.push('\t'.repeat(depth + 1) + 'ترکیب: ' + n.tarkeeb.replace(/\n/g, ' '));
+      if (Array.isArray(n.quiz)) for (const q of n.quiz) {
+        if (q.question) lines.push('\t'.repeat(depth + 1) + 'سوال: ' + q.question.replace(/\n/g, ' '));
+        if (q.answer) lines.push('\t'.repeat(depth + 1) + 'جواب: ' + q.answer.replace(/\n/g, ' '));
+      }
+      write(n.children || [], depth + 1);
+    }
+  }
+  write(getBook().tree, 0);
+  download(fileName() + '.txt', lines.join('\n'), 'text/plain;charset=utf-8');
+};
+
+$('importJson').onclick = () => $('pickJson').click();
+$('pickJson').onchange = async e => {
+  const f = e.target.files && e.target.files[0];
+  if (!f) return;
+  try {
+    const data = JSON.parse(await f.text());
+    if (!validateTree(data.tree)) throw Error('Invalid tree');
+    const title = typeof data.title === 'string' && data.title.trim()
+      ? data.title.trim()
+      : f.name.replace(/\.json$/i, '');
+    if (!confirm(`Import “${title}” as a NEW book (and sync to Supabase if connected)?`)) return;
+    const b = emptyBook(title);
+    b.tree = normalizeTree(data.tree);
+    const valid = new Set();
+    walk(b.tree, n => valid.add(n.id));
+    b.open = (Array.isArray(data.open) ? data.open : []).filter(id => valid.has(id));
+    state.books.push(b);
+    state.active = b.id;
+    searchText = ''; $('search').value = '';
+    save(); render();
+    if (supabaseClient) await pushBookToCloud(b);
+  } catch (err) {
+    alert('درست JSON فائل نہیں ہے۔');
+  } finally {
+    e.target.value = '';
+  }
+};
+
+// Settings Modal
+$('openSettings').onclick = () => {
+  const cfg = loadSbConfig() || { url: '', key: '' };
+  $('sbUrl').value = cfg.url;
+  $('sbKey').value = cfg.key;
+  $('sbTestMsg').textContent = '';
+  $('settingsModal').classList.add('open');
+};
+$('closeSettings').onclick = () => $('settingsModal').classList.remove('open');
+$('clearSb').onclick = () => {
+  localStorage.removeItem(SB_CFG_KEY);
+  supabaseClient = null;
+  setBadge('', 'مقامی');
+  $('settingsModal').classList.remove('open');
+  setStatus('Supabase منقطع کر دیا گیا۔ نوٹس اب صرف مقامی طور پر محفوظ ہوں گے۔');
+};
+$('saveSettings').onclick = async () => {
+  const url = $('sbUrl').value.trim().replace(/\/$/, '');
+  const key = $('sbKey').value.trim();
+  if (!url || !key) {
+    $('sbTestMsg').style.color = '#aa3139';
+    $('sbTestMsg').textContent = 'Please enter both Project URL and Anon Key.';
+    return;
+  }
+  localStorage.setItem(SB_CFG_KEY, JSON.stringify({ url, key }));
+  initSupabase();
+  $('settingsModal').classList.remove('open');
+  await pullAllFromCloud();
+};
+
+// Boot
+render();
+if (initSupabase()) {
+  pullAllFromCloud();
+}
+</script>
+</body>
+</html>
