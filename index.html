@@ -67,14 +67,20 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
   border:1px solid var(--edge);background:#fff;border-radius:9px;
   padding:9px;margin-bottom:9px;
 }
-.box-head{display:flex;gap:6px;align-items:center;margin-bottom:6px}
+.box-children{
+  margin-top:8px;margin-right:14px;padding-right:10px;
+  border-right:2px solid var(--accent-border);
+}
+.box-card .box-card{background:#fafcfe;border-color:#cfe0e8}
+.box-card .box-card .box-card{background:#f5f9fc;border-color:#c0d6e1}
+.box-head{display:flex;gap:6px;align-items:center;margin-bottom:6px;flex-wrap:wrap}
 .box-title-input{
-  flex:1;min-width:0;font-weight:650;
+  flex:1;min-width:140px;font-weight:650;
   background:var(--accent-bg);border-color:var(--accent-border);
   direction:rtl;text-align:right;
 }
 .box-body-input{
-  display:block;width:100%;min-height:66px;resize:vertical;
+  display:block;width:100%;min-height:60px;resize:vertical;
   line-height:1.9;direction:rtl;text-align:right;margin:0;
 }
 .box-actions{display:flex;gap:4px;flex-shrink:0}
@@ -111,7 +117,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 .modal-actions{display:flex;gap:8px;justify-content:flex-end;margin-top:14px}
 
 @media(max-width:540px){
-  .children{margin-right:7px;padding-right:7px}
+  .children,.box-children{margin-right:7px;padding-right:7px}
   .head{gap:3px;padding:6px 4px}
   .actions button{font-size:.74rem;padding:3px 5px}
   header{padding:10px 12px}
@@ -157,7 +163,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 <main>
   <div id="tree"></div>
   <p class="instructions">
-    نوٹ: نئے موضوعات خالی کھلتے ہیں۔ ضرورت کے مطابق «＋ خانہ شامل کریں» دبائیں اور ہر خانے کا عنوان خود لکھیں۔
+    نوٹ: نئے موضوعات خالی کھلتے ہیں۔ ضرورت کے مطابق «＋ خانہ شامل کریں» دبائیں، عنوان خود لکھیں، اور کسی خانے کے اندر «＋» دبا کر ذیلی (اندرونی) خانہ شامل کریں۔
   </p>
 </main>
 
@@ -196,10 +202,11 @@ const uid = () => (typeof crypto !== 'undefined' && crypto.randomUUID)
 const emptyBook = (title) => ({
   id: uid(), title, tree: [], open: [], updated_at: new Date().toISOString()
 });
+const emptyBox = () => ({ id: uid(), heading: '', text: '', children: [] });
 const emptyNode = (title) => ({
   id: uid(),
   title,
-  boxes: [], // User-added boxes: [{ id, heading, text }]
+  boxes: [], // User-added boxes, recursively nestable via box.children
   quiz: [],
   children: []
 });
@@ -225,7 +232,6 @@ try {
       }))
     };
   } else {
-    // One-time migration from v2/v1 localStorage
     const legacy = JSON.parse(localStorage.getItem('urdu_arabic_book_notes_cloud_v2'))
       || JSON.parse(localStorage.getItem('urdu_arabic_book_notes_template_v1'));
     if (legacy && Array.isArray(legacy.books) && legacy.books.length) {
@@ -381,20 +387,24 @@ function walk(nodes, fn) {
   }
 }
 
+function normalizeBoxList(list) {
+  return (Array.isArray(list) ? list : []).map(box => ({
+    id: String(box && box.id || uid()),
+    heading: String(box && box.heading || ''),
+    text: String(box && box.text || ''),
+    children: normalizeBoxList(box && box.children)
+  }));
+}
+
 function normalizeBoxes(node) {
   if (Array.isArray(node && node.boxes)) {
-    return node.boxes.map(box => ({
-      id: String(box && box.id || uid()),
-      heading: String(box && box.heading || ''),
-      text: String(box && box.text || '')
-    }));
+    return normalizeBoxList(node.boxes);
   }
-  // Backward compatibility if importing an older JSON with legacy fields
   const boxes = [];
-  if (node && node.matan) boxes.push({ id: uid(), heading: 'متن', text: String(node.matan) });
-  if (node && node.definition) boxes.push({ id: uid(), heading: 'تعریف', text: String(node.definition) });
-  if (node && node.extra) boxes.push({ id: uid(), heading: 'اضافی نوٹ', text: String(node.extra) });
-  if (node && node.tarkeeb) boxes.push({ id: uid(), heading: 'ترکیب', text: String(node.tarkeeb) });
+  if (node && node.matan) boxes.push({ id: uid(), heading: 'متن', text: String(node.matan), children: [] });
+  if (node && node.definition) boxes.push({ id: uid(), heading: 'تعریف', text: String(node.definition), children: [] });
+  if (node && node.extra) boxes.push({ id: uid(), heading: 'اضافی نوٹ', text: String(node.extra), children: [] });
+  if (node && node.tarkeeb) boxes.push({ id: uid(), heading: 'ترکیب', text: String(node.tarkeeb), children: [] });
   return boxes;
 }
 
@@ -459,15 +469,25 @@ function div(cls, text) {
   return d;
 }
 
-function hasContent(n) {
-  return Array.isArray(n.boxes) && n.boxes.some(bx => String(bx.text || '').trim() || String(bx.heading || '').trim());
+function boxesHaveContent(boxes) {
+  return Array.isArray(boxes) && boxes.some(bx =>
+    String(bx.text || '').trim()
+    || String(bx.heading || '').trim()
+    || boxesHaveContent(bx.children)
+  );
+}
+
+function boxesMatch(boxes, q) {
+  return Array.isArray(boxes) && boxes.some(bx =>
+    String(bx.heading || '').toLowerCase().includes(q)
+    || String(bx.text || '').toLowerCase().includes(q)
+    || boxesMatch(bx.children, q)
+  );
 }
 
 function matches(n, q) {
   return String(n.title || '').toLowerCase().includes(q)
-    || (Array.isArray(n.boxes) && n.boxes.some(bx =>
-        String(bx.heading || '').toLowerCase().includes(q)
-        || String(bx.text || '').toLowerCase().includes(q)))
+    || boxesMatch(n.boxes, q)
     || (Array.isArray(n.quiz) && n.quiz.some(x =>
         String(x.question || '').toLowerCase().includes(q)
         || String(x.answer || '').toLowerCase().includes(q)))
@@ -503,6 +523,70 @@ function render() {
   for (const n of roots) drawNode(n, target);
 }
 
+function renderBoxList(boxes, container, depth = 0) {
+  if (!Array.isArray(boxes)) return;
+  boxes.forEach((box, idx) => {
+    if (!Array.isArray(box.children)) box.children = [];
+    const boxCard = div('box-card');
+    const boxHead = div('box-head');
+
+    const titleIn = document.createElement('input');
+    titleIn.type = 'text';
+    titleIn.className = 'box-title-input';
+    titleIn.placeholder = depth > 0
+      ? `ذیلی خانہ ${idx + 1} کا عنوان…`
+      : `خانہ ${idx + 1} کا عنوان خود لکھیں…`;
+    titleIn.value = box.heading || '';
+    titleIn.oninput = () => { box.heading = titleIn.value; save(); };
+
+    const boxActions = div('box-actions');
+    boxActions.append(button('＋', () => {
+      box.children.push(emptyBox());
+      save(); render();
+    }, '', 'Embed a text box inside this box'));
+    if (idx > 0) {
+      boxActions.append(button('↑', () => {
+        [boxes[idx - 1], boxes[idx]] = [boxes[idx], boxes[idx - 1]];
+        save(); render();
+      }, '', 'Move box up'));
+    }
+    if (idx < boxes.length - 1) {
+      boxActions.append(button('↓', () => {
+        [boxes[idx + 1], boxes[idx]] = [boxes[idx], boxes[idx + 1]];
+        save(); render();
+      }, '', 'Move box down'));
+    }
+    boxActions.append(button('🗑', () => {
+      const hasKids = box.children && box.children.length > 0;
+      const msg = hasKids
+        ? 'Delete this text box and all embedded boxes inside it?'
+        : 'Delete this text box?';
+      if (!confirm(msg)) return;
+      boxes.splice(idx, 1);
+      save(); render();
+    }, 'danger', 'Delete box'));
+
+    boxHead.append(titleIn, boxActions);
+
+    const bodyIn = document.createElement('textarea');
+    bodyIn.className = 'box-body-input';
+    bodyIn.rows = depth > 0 ? 2 : 3;
+    bodyIn.placeholder = 'یہاں متن لکھیں…';
+    bodyIn.value = box.text || '';
+    bodyIn.oninput = () => { box.text = bodyIn.value; save(); };
+
+    boxCard.append(boxHead, bodyIn);
+
+    if (box.children.length > 0) {
+      const nestedWrap = div('box-children');
+      renderBoxList(box.children, nestedWrap, depth + 1);
+      boxCard.append(nestedWrap);
+    }
+
+    container.append(boxCard);
+  });
+}
+
 function drawNode(n, parent) {
   if (searchText && !matches(n, searchText)) return;
   const b = getBook();
@@ -524,7 +608,7 @@ function drawNode(n, parent) {
   const heading = div('heading', n.title);
   heading.onclick = toggle;
   head.append(heading);
-  if (hasContent(n)) head.append(div('mark', '✓'));
+  if (boxesHaveContent(n.boxes)) head.append(div('mark', '✓'));
 
   const actions = div('actions');
   actions.append(button('✎', () => {
@@ -576,7 +660,7 @@ function drawNode(n, parent) {
 
     const boxBar = div('box-toolbar');
     boxBar.append(button('＋ خانہ شامل کریں', () => {
-      n.boxes.push({ id: uid(), heading: '', text: '' });
+      n.boxes.push(emptyBox());
       save();
       render();
     }, 'primary quiz-btn', 'Add a custom text box with your own heading'));
@@ -584,50 +668,9 @@ function drawNode(n, parent) {
 
     if (!n.boxes.length) {
       detail.append(div('empty-small', 'اس موضوع میں ابھی کوئی خانہ نہیں ہے۔ ضرورت کے مطابق «＋ خانہ شامل کریں» دبائیں۔'));
+    } else {
+      renderBoxList(n.boxes, detail, 0);
     }
-
-    n.boxes.forEach((box, idx) => {
-      const boxCard = div('box-card');
-      const boxHead = div('box-head');
-
-      const titleIn = document.createElement('input');
-      titleIn.type = 'text';
-      titleIn.className = 'box-title-input';
-      titleIn.placeholder = `خانہ ${idx + 1} کا عنوان خود لکھیں…`;
-      titleIn.value = box.heading || '';
-      titleIn.oninput = () => { box.heading = titleIn.value; save(); };
-
-      const boxActions = div('box-actions');
-      if (idx > 0) {
-        boxActions.append(button('↑', () => {
-          [n.boxes[idx - 1], n.boxes[idx]] = [n.boxes[idx], n.boxes[idx - 1]];
-          save(); render();
-        }, '', 'Move box up'));
-      }
-      if (idx < n.boxes.length - 1) {
-        boxActions.append(button('↓', () => {
-          [n.boxes[idx + 1], n.boxes[idx]] = [n.boxes[idx], n.boxes[idx + 1]];
-          save(); render();
-        }, '', 'Move box down'));
-      }
-      boxActions.append(button('🗑', () => {
-        if (!confirm('Delete this text box?')) return;
-        n.boxes.splice(idx, 1);
-        save(); render();
-      }, 'danger', 'Delete box'));
-
-      boxHead.append(titleIn, boxActions);
-
-      const bodyIn = document.createElement('textarea');
-      bodyIn.className = 'box-body-input';
-      bodyIn.rows = 3;
-      bodyIn.placeholder = 'یہاں متن لکھیں…';
-      bodyIn.value = box.text || '';
-      bodyIn.oninput = () => { box.text = bodyIn.value; save(); };
-
-      boxCard.append(boxHead, bodyIn);
-      detail.append(boxCard);
-    });
 
     if (!Array.isArray(n.quiz)) n.quiz = [];
     const qSec = div('quiz-section');
@@ -770,16 +813,21 @@ $('exportJson').onclick = () => download(
 
 $('exportTxt').onclick = () => {
   const lines = [];
+  function writeBoxes(boxes, depth) {
+    if (!Array.isArray(boxes)) return;
+    for (const bx of boxes) {
+      const head = (bx.heading || '').trim();
+      const txt = (bx.text || '').replace(/\n/g, ' ').trim();
+      if (head || txt) lines.push('\t'.repeat(depth) + (head ? head + ': ' : '') + txt);
+      if (Array.isArray(bx.children) && bx.children.length) {
+        writeBoxes(bx.children, depth + 1);
+      }
+    }
+  }
   function write(nodes, depth) {
     for (const n of nodes) {
       lines.push('\t'.repeat(depth) + n.title);
-      if (Array.isArray(n.boxes)) {
-        for (const bx of n.boxes) {
-          const head = (bx.heading || '').trim();
-          const txt = (bx.text || '').replace(/\n/g, ' ').trim();
-          if (head || txt) lines.push('\t'.repeat(depth + 1) + (head ? head + ': ' : '') + txt);
-        }
-      }
+      writeBoxes(n.boxes, depth + 1);
       if (Array.isArray(n.quiz)) for (const q of n.quiz) {
         if (q.question) lines.push('\t'.repeat(depth + 1) + 'سوال: ' + q.question.replace(/\n/g, ' '));
         if (q.answer) lines.push('\t'.repeat(depth + 1) + 'جواب: ' + q.answer.replace(/\n/g, ' '));
