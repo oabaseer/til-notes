@@ -62,18 +62,26 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 .actions button{font-size:.79rem;padding:3px 7px}
 .actions .danger{border-color:#eed3d5}
 .details{border-top:1px solid #e9eef2;background:#fcfdff;padding:10px}
-.details label{display:block;font-size:.82rem;color:var(--muted);margin-top:4px}
-.matan-input,.tarkeeb-input{
+.box-toolbar{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
+.box-card{
+  border:1px solid var(--edge);background:#fff;border-radius:9px;
+  padding:9px;margin-bottom:9px;
+}
+.box-head{display:flex;gap:6px;align-items:center;margin-bottom:6px}
+.box-title-input{
+  flex:1;min-width:0;font-weight:650;
   background:var(--accent-bg);border-color:var(--accent-border);
-  font-family:"Noto Naskh Arabic","Amiri",serif;font-size:1.05rem;
+  direction:rtl;text-align:right;
 }
-.tarkeeb-input{background:#fbfaf5;border-color:#e2d9b8}
-textarea{
-  display:block;width:100%;min-height:60px;resize:vertical;
-  line-height:1.9;direction:rtl;text-align:right;margin:4px 0 10px;
+.box-body-input{
+  display:block;width:100%;min-height:66px;resize:vertical;
+  line-height:1.9;direction:rtl;text-align:right;margin:0;
 }
+.box-actions{display:flex;gap:4px;flex-shrink:0}
+.box-actions button{font-size:.78rem;padding:4px 7px}
 .mark{color:var(--ok);font-size:12px}
 .empty{padding:20px;background:#fff;border:1px dashed var(--edge);border-radius:10px}
+.empty-small{padding:12px;background:#f8fafc;border:1px dashed var(--edge);border-radius:8px;color:var(--muted);font-size:.88rem;margin-bottom:10px}
 .instructions{font-size:.85rem;color:var(--muted);margin-top:14px}
 .quiz-section{margin-top:12px;padding-top:10px;border-top:1px dashed #c8d6e1}
 .quiz-header{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
@@ -128,7 +136,7 @@ textarea{
     <button id="deleteBook" class="danger">🗑 حذف</button>
   </div>
   <div class="toolbar">
-    <input id="search" placeholder="عنوان، متن، تعریف یا ترکیب تلاش کریں…" aria-label="Search">
+    <input id="search" placeholder="عنوان، خانوں یا کوئز میں تلاش کریں…" aria-label="Search">
     <button id="expandAll">سب کھولیں</button>
     <button id="collapseAll">سب بند کریں</button>
     <button id="addRoot" class="primary">＋ بنیادی عنوان</button>
@@ -149,7 +157,7 @@ textarea{
 <main>
   <div id="tree"></div>
   <p class="instructions">
-    نوٹ: کسی عنوان پر ＋ دبانے سے اس کے اندر ذیلی عنوان بنے گا۔ <code>tarkeeb</code> فیلڈ اب محفوظ اور قابلِ ترمیم ہے۔
+    نوٹ: نئے موضوعات خالی کھلتے ہیں۔ ضرورت کے مطابق «＋ خانہ شامل کریں» دبائیں اور ہر خانے کا عنوان خود لکھیں۔
   </p>
 </main>
 
@@ -157,11 +165,11 @@ textarea{
 <div id="settingsModal" class="modal-backdrop">
   <div class="modal">
     <h2>Supabase Cloud Sync</h2>
-    <p>Enter your Supabase Project URL and Anon Key once on your S26 Ultra and Tab S9 FE+. All books sync automatically to the same table.</p>
+    <p>Enter your Supabase Project URL and Publishable/Anon Key once on your S26 Ultra and Tab S9 FE+. All books sync automatically to the same table.</p>
     <label for="sbUrl">Project URL</label>
     <input id="sbUrl" type="url" placeholder="https://xxxxxxxxxxxx.supabase.co">
-    <label for="sbKey">Anon Public Key</label>
-    <input id="sbKey" type="password" placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...">
+    <label for="sbKey">Publishable / Anon Key</label>
+    <input id="sbKey" type="password" placeholder="sb_publishable_... or eyJ...">
     <div id="sbTestMsg" style="font-size:.82rem;margin-top:8px;color:#64748b"></div>
     <div class="modal-actions">
       <button id="clearSb" class="danger" type="button">Disconnect</button>
@@ -174,15 +182,10 @@ textarea{
 <script>
 'use strict';
 
-// =========================================================================
-// OPTIONAL: Hardcode your Supabase credentials here before pushing to GitHub
-// (safe ONLY if you keep the repo private OR use Supabase RLS / auth).
-// Otherwise leave blank and paste them in the ⚙ Sync popup on each device.
-// =========================================================================
 const DEFAULT_SUPABASE_URL = '';
 const DEFAULT_SUPABASE_ANON_KEY = '';
 
-const LOCAL_STATE_KEY = 'urdu_arabic_book_notes_cloud_v2';
+const LOCAL_STATE_KEY = 'urdu_arabic_book_notes_cloud_v3';
 const SB_CFG_KEY = 'urdu_arabic_book_notes_sb_cfg_v1';
 
 const $ = id => document.getElementById(id);
@@ -193,7 +196,14 @@ const uid = () => (typeof crypto !== 'undefined' && crypto.randomUUID)
 const emptyBook = (title) => ({
   id: uid(), title, tree: [], open: [], updated_at: new Date().toISOString()
 });
-const initialState = () => ({ version: 2, active: null, books: [] });
+const emptyNode = (title) => ({
+  id: uid(),
+  title,
+  boxes: [], // User-added boxes: [{ id, heading, text }]
+  quiz: [],
+  children: []
+});
+const initialState = () => ({ version: 3, active: null, books: [] });
 
 let state = initialState();
 let searchText = '';
@@ -203,13 +213,24 @@ let syncTimer = null;
 // Load local cache first for instant startup
 try {
   const saved = JSON.parse(localStorage.getItem(LOCAL_STATE_KEY));
-  if (saved && Array.isArray(saved.books)) state = saved;
-  else {
-    // One-time fallback migration from v1 template localStorage
-    const legacy = JSON.parse(localStorage.getItem('urdu_arabic_book_notes_template_v1'));
+  if (saved && Array.isArray(saved.books)) {
+    state = {
+      version: 3,
+      active: saved.active || null,
+      books: saved.books.map(b => ({
+        ...b,
+        tree: normalizeTree(b.tree || []),
+        open: Array.isArray(b.open) ? b.open : [],
+        updated_at: b.updated_at || new Date().toISOString()
+      }))
+    };
+  } else {
+    // One-time migration from v2/v1 localStorage
+    const legacy = JSON.parse(localStorage.getItem('urdu_arabic_book_notes_cloud_v2'))
+      || JSON.parse(localStorage.getItem('urdu_arabic_book_notes_template_v1'));
     if (legacy && Array.isArray(legacy.books) && legacy.books.length) {
       state = {
-        version: 2,
+        version: 3,
         active: legacy.active || legacy.books[0].id,
         books: legacy.books.map(b => ({
           ...b,
@@ -270,7 +291,6 @@ function saveLocal() {
   }
 }
 
-// Debounced save: saves to localStorage immediately, pushes to Supabase after 1.2s
 function save(triggerCloud = true) {
   const b = getBook();
   if (b) b.updated_at = new Date().toISOString();
@@ -343,7 +363,6 @@ async function pullAllFromCloud() {
       setBadge('ok', 'کلاؤڈ ✓');
       setStatus(`${state.books.length} کتابیں کلاؤڈ سے تازہ کر دی گئیں۔`);
     } else {
-      // Cloud table is empty; upload current local books automatically
       setBadge('saving', 'پہلی اپ لوڈ…');
       for (const b of state.books) await pushBookToCloud(b);
       setBadge('ok', 'کلاؤڈ ✓');
@@ -362,6 +381,23 @@ function walk(nodes, fn) {
   }
 }
 
+function normalizeBoxes(node) {
+  if (Array.isArray(node && node.boxes)) {
+    return node.boxes.map(box => ({
+      id: String(box && box.id || uid()),
+      heading: String(box && box.heading || ''),
+      text: String(box && box.text || '')
+    }));
+  }
+  // Backward compatibility if importing an older JSON with legacy fields
+  const boxes = [];
+  if (node && node.matan) boxes.push({ id: uid(), heading: 'متن', text: String(node.matan) });
+  if (node && node.definition) boxes.push({ id: uid(), heading: 'تعریف', text: String(node.definition) });
+  if (node && node.extra) boxes.push({ id: uid(), heading: 'اضافی نوٹ', text: String(node.extra) });
+  if (node && node.tarkeeb) boxes.push({ id: uid(), heading: 'ترکیب', text: String(node.tarkeeb) });
+  return boxes;
+}
+
 function normalizeTree(tree) {
   const seen = new Set();
   function norm(nodes) {
@@ -369,23 +405,20 @@ function normalizeTree(tree) {
       let id = String(n && n.id || '');
       if (!id || seen.has(id)) id = uid();
       seen.add(id);
-      // Preserve any unknown/future fields alongside standard ones
-      const known = {
+      const { matan, definition, extra, tarkeeb, ...rest } = (n || {});
+      return {
+        ...rest,
         id,
-        title: String(n.title || ''),
-        matan: String(n.matan || ''),
-        definition: String(n.definition || ''),
-        extra: String(n.extra || ''),
-        tarkeeb: String(n.tarkeeb || ''),
-        quiz: Array.isArray(n.quiz)
-          ? n.quiz.map(q => ({
+        title: String(rest.title || ''),
+        boxes: normalizeBoxes(n),
+        quiz: Array.isArray(rest.quiz)
+          ? rest.quiz.map(q => ({
               question: String(q && q.question || ''),
               answer: String(q && q.answer || '')
             }))
           : [],
-        children: norm(n.children || [])
+        children: norm(rest.children || [])
       };
-      return { ...n, ...known };
     });
   }
   return norm(tree);
@@ -426,12 +459,15 @@ function div(cls, text) {
   return d;
 }
 
+function hasContent(n) {
+  return Array.isArray(n.boxes) && n.boxes.some(bx => String(bx.text || '').trim() || String(bx.heading || '').trim());
+}
+
 function matches(n, q) {
   return String(n.title || '').toLowerCase().includes(q)
-    || String(n.definition || '').toLowerCase().includes(q)
-    || String(n.extra || '').toLowerCase().includes(q)
-    || String(n.matan || '').toLowerCase().includes(q)
-    || String(n.tarkeeb || '').toLowerCase().includes(q)
+    || (Array.isArray(n.boxes) && n.boxes.some(bx =>
+        String(bx.heading || '').toLowerCase().includes(q)
+        || String(bx.text || '').toLowerCase().includes(q)))
     || (Array.isArray(n.quiz) && n.quiz.some(x =>
         String(x.question || '').toLowerCase().includes(q)
         || String(x.answer || '').toLowerCase().includes(q)))
@@ -488,7 +524,7 @@ function drawNode(n, parent) {
   const heading = div('heading', n.title);
   heading.onclick = toggle;
   head.append(heading);
-  if (n.definition || n.matan || n.tarkeeb) head.append(div('mark', '✓'));
+  if (hasContent(n)) head.append(div('mark', '✓'));
 
   const actions = div('actions');
   actions.append(button('✎', () => {
@@ -504,11 +540,7 @@ function drawNode(n, parent) {
   actions.append(button('＋', () => {
     let title = prompt('نیا ذیلی عنوان / New subheading');
     if (!title || !title.trim()) return;
-    n.children.push({
-      id: uid(), title: title.trim(),
-      matan: '', definition: '', extra: '', tarkeeb: '',
-      quiz: [], children: []
-    });
+    n.children.push(emptyNode(title.trim()));
     if (!b.open.includes(n.id)) b.open.push(n.id);
     save();
     render();
@@ -540,41 +572,67 @@ function drawNode(n, parent) {
 
   if (expanded) {
     const detail = div('details');
+    if (!Array.isArray(n.boxes)) n.boxes = [];
 
-    const lm = document.createElement('label'); lm.textContent = 'متنِ عربی (اصل عبارت)';
-    const matanEl = document.createElement('textarea');
-    matanEl.className = 'matan-input'; matanEl.rows = 3;
-    matanEl.placeholder = 'عربی متن یہاں لکھیں…';
-    matanEl.value = n.matan || '';
-    matanEl.oninput = () => { n.matan = matanEl.value; save(); };
-    detail.append(lm, matanEl);
+    const boxBar = div('box-toolbar');
+    boxBar.append(button('＋ خانہ شامل کریں', () => {
+      n.boxes.push({ id: uid(), heading: '', text: '' });
+      save();
+      render();
+    }, 'primary quiz-btn', 'Add a custom text box with your own heading'));
+    detail.append(boxBar);
 
-    const l1 = document.createElement('label'); l1.textContent = 'تعریف / مختصر وضاحت (اردو یا عربی)';
-    const defEl = document.createElement('textarea');
-    defEl.rows = 2; defEl.placeholder = 'اپنی مختصر تعریف یہاں لکھیں…';
-    defEl.value = n.definition || '';
-    defEl.oninput = () => { n.definition = defEl.value; save(); };
-    detail.append(l1, defEl);
+    if (!n.boxes.length) {
+      detail.append(div('empty-small', 'اس موضوع میں ابھی کوئی خانہ نہیں ہے۔ ضرورت کے مطابق «＋ خانہ شامل کریں» دبائیں۔'));
+    }
 
-    const l2 = document.createElement('label'); l2.textContent = 'اضافی نوٹ / مثال (اختیاری)';
-    const extraEl = document.createElement('textarea');
-    extraEl.rows = 2; extraEl.placeholder = 'اضافی نوٹس…';
-    extraEl.value = n.extra || '';
-    extraEl.oninput = () => { n.extra = extraEl.value; save(); };
-    detail.append(l2, extraEl);
+    n.boxes.forEach((box, idx) => {
+      const boxCard = div('box-card');
+      const boxHead = div('box-head');
 
-    const lt = document.createElement('label'); lt.textContent = 'ترکیب / اعراب (اختیاری)';
-    const tarkeebEl = document.createElement('textarea');
-    tarkeebEl.className = 'tarkeeb-input'; tarkeebEl.rows = 2;
-    tarkeebEl.placeholder = 'نحوی ترکیب یا اعراب یہاں لکھیں…';
-    tarkeebEl.value = n.tarkeeb || '';
-    tarkeebEl.oninput = () => { n.tarkeeb = tarkeebEl.value; save(); };
-    detail.append(lt, tarkeebEl);
+      const titleIn = document.createElement('input');
+      titleIn.type = 'text';
+      titleIn.className = 'box-title-input';
+      titleIn.placeholder = `خانہ ${idx + 1} کا عنوان خود لکھیں…`;
+      titleIn.value = box.heading || '';
+      titleIn.oninput = () => { box.heading = titleIn.value; save(); };
+
+      const boxActions = div('box-actions');
+      if (idx > 0) {
+        boxActions.append(button('↑', () => {
+          [n.boxes[idx - 1], n.boxes[idx]] = [n.boxes[idx], n.boxes[idx - 1]];
+          save(); render();
+        }, '', 'Move box up'));
+      }
+      if (idx < n.boxes.length - 1) {
+        boxActions.append(button('↓', () => {
+          [n.boxes[idx + 1], n.boxes[idx]] = [n.boxes[idx], n.boxes[idx + 1]];
+          save(); render();
+        }, '', 'Move box down'));
+      }
+      boxActions.append(button('🗑', () => {
+        if (!confirm('Delete this text box?')) return;
+        n.boxes.splice(idx, 1);
+        save(); render();
+      }, 'danger', 'Delete box'));
+
+      boxHead.append(titleIn, boxActions);
+
+      const bodyIn = document.createElement('textarea');
+      bodyIn.className = 'box-body-input';
+      bodyIn.rows = 3;
+      bodyIn.placeholder = 'یہاں متن لکھیں…';
+      bodyIn.value = box.text || '';
+      bodyIn.oninput = () => { box.text = bodyIn.value; save(); };
+
+      boxCard.append(boxHead, bodyIn);
+      detail.append(boxCard);
+    });
 
     if (!Array.isArray(n.quiz)) n.quiz = [];
     const qSec = div('quiz-section');
     const qHead = div('quiz-header');
-    const ql = document.createElement('label'); ql.textContent = 'کوئز / مشق (سوال و جواب)'; ql.style.margin = '0';
+    const ql = document.createElement('label'); ql.textContent = 'کوئز / مشق (اختیاری)'; ql.style.margin = '0';
     qHead.append(ql, button('＋ نیا سوال', () => {
       n.quiz.push({ question: '', answer: '' });
       save();
@@ -674,11 +732,7 @@ $('bookSelect').onchange = e => {
 $('addRoot').onclick = () => {
   const name = prompt('نیا بنیادی عنوان / New top-level heading');
   if (!name || !name.trim()) return;
-  const n = {
-    id: uid(), title: name.trim(),
-    matan: '', definition: '', extra: '', tarkeeb: '',
-    quiz: [], children: []
-  };
+  const n = emptyNode(name.trim());
   getBook().tree.push(n);
   getBook().open.push(n.id);
   save(); render();
@@ -707,7 +761,7 @@ $('pushCloud').onclick = () => {
 $('exportJson').onclick = () => download(
   fileName() + '.json',
   JSON.stringify({
-    format: 'rtl-book-notes', version: 2,
+    format: 'rtl-book-notes', version: 3,
     title: getBook().title, tree: getBook().tree,
     open: getBook().open, exported: new Date().toISOString()
   }, null, 2),
@@ -719,10 +773,13 @@ $('exportTxt').onclick = () => {
   function write(nodes, depth) {
     for (const n of nodes) {
       lines.push('\t'.repeat(depth) + n.title);
-      if (n.matan) lines.push('\t'.repeat(depth + 1) + 'متن: ' + n.matan.replace(/\n/g, ' '));
-      if (n.definition) lines.push('\t'.repeat(depth + 1) + 'تعریف: ' + n.definition.replace(/\n/g, ' '));
-      if (n.extra) lines.push('\t'.repeat(depth + 1) + 'نوٹ: ' + n.extra.replace(/\n/g, ' '));
-      if (n.tarkeeb) lines.push('\t'.repeat(depth + 1) + 'ترکیب: ' + n.tarkeeb.replace(/\n/g, ' '));
+      if (Array.isArray(n.boxes)) {
+        for (const bx of n.boxes) {
+          const head = (bx.heading || '').trim();
+          const txt = (bx.text || '').replace(/\n/g, ' ').trim();
+          if (head || txt) lines.push('\t'.repeat(depth + 1) + (head ? head + ': ' : '') + txt);
+        }
+      }
       if (Array.isArray(n.quiz)) for (const q of n.quiz) {
         if (q.question) lines.push('\t'.repeat(depth + 1) + 'سوال: ' + q.question.replace(/\n/g, ' '));
         if (q.answer) lines.push('\t'.repeat(depth + 1) + 'جواب: ' + q.answer.replace(/\n/g, ' '));
@@ -783,7 +840,7 @@ $('saveSettings').onclick = async () => {
   const key = $('sbKey').value.trim();
   if (!url || !key) {
     $('sbTestMsg').style.color = '#aa3139';
-    $('sbTestMsg').textContent = 'Please enter both Project URL and Anon Key.';
+    $('sbTestMsg').textContent = 'Please enter both Project URL and Key.';
     return;
   }
   localStorage.setItem(SB_CFG_KEY, JSON.stringify({ url, key }));
