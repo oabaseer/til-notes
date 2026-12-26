@@ -264,7 +264,24 @@ function setBadge(kind, text) {
   el.textContent = text;
 }
 
+let isSyncing = false;
+
 function setStatus(msg) { $('status').textContent = msg; }
+
+function clearPendingSync() {
+  if (syncTimer) {
+    clearTimeout(syncTimer);
+    syncTimer = null;
+  }
+}
+
+function setSyncBusy(busy) {
+  isSyncing = busy;
+  const pullBtn = $('pullCloud');
+  const pushBtn = $('pushCloud');
+  if (pullBtn) pullBtn.disabled = busy;
+  if (pushBtn) pushBtn.disabled = busy;
+}
 
 function loadSbConfig() {
   try {
@@ -278,15 +295,23 @@ function loadSbConfig() {
 }
 
 function initSupabase() {
+  clearPendingSync();
   const cfg = loadSbConfig();
   if (!cfg || !window.supabase) {
     supabaseClient = null;
     setBadge('', 'مقامی');
     return false;
   }
-  supabaseClient = window.supabase.createClient(cfg.url, cfg.key);
-  setBadge('ok', 'سنک فعال');
-  return true;
+  try {
+    supabaseClient = window.supabase.createClient(cfg.url, cfg.key);
+    setBadge('ok', 'سنک فعال');
+    return true;
+  } catch (err) {
+    supabaseClient = null;
+    setBadge('err', 'سنک خرابی');
+    setStatus('Supabase کنفیگریشن درست نہیں: ' + (err.message || err));
+    return false;
+  }
 }
 
 function saveLocal() {
@@ -308,8 +333,10 @@ function save(triggerCloud = true) {
   }
 }
 
-async function pushBookToCloud(b) {
+async function pushBookToCloud(b, { silentBusy = false } = {}) {
   if (!supabaseClient || !b) return;
+  if (!silentBusy) setSyncBusy(true);
+  setBadge('saving', 'محفوظ ہو رہا ہے…');
   try {
     const payload = {
       id: b.id,
@@ -322,21 +349,34 @@ async function pushBookToCloud(b) {
       .from('books')
       .upsert(payload, { onConflict: 'id' });
     if (error) throw error;
+    if (!supabaseClient) return;
     setBadge('ok', 'کلاؤڈ ✓');
     setStatus(`«${b.title}» Supabase میں محفوظ ہو گئی (${new Date().toLocaleTimeString()})۔`);
   } catch (err) {
+    if (!supabaseClient) return;
     setBadge('err', 'سنک خرابی');
     setStatus('کلاؤڈ میں محفوظ نہیں ہو سکا: ' + (err.message || err));
+  } finally {
+    if (!silentBusy) setSyncBusy(false);
   }
 }
 
 async function deleteBookFromCloud(bookId) {
   if (!supabaseClient) return;
+  setSyncBusy(true);
+  setBadge('saving', 'حذف ہو رہا ہے…');
   try {
     const { error } = await supabaseClient.from('books').delete().eq('id', bookId);
     if (error) throw error;
+    if (!supabaseClient) return;
+    setBadge('ok', 'کلاؤڈ ✓');
+    setStatus('کتاب کلاؤڈ سے بھی حذف ہو گئی۔');
   } catch (err) {
+    if (!supabaseClient) return;
+    setBadge('err', 'سنک خرابی');
     setStatus('کلاؤڈ سے حذف نہیں ہو سکا: ' + (err.message || err));
+  } finally {
+    setSyncBusy(false);
   }
 }
 
@@ -345,6 +385,9 @@ async function pullAllFromCloud() {
     setStatus('پہلے ⚙ سنک بٹن سے Supabase سیٹ کریں۔');
     return;
   }
+  if (isSyncing) return;
+  clearPendingSync();
+  setSyncBusy(true);
   setBadge('saving', 'لوڈ ہو رہا ہے…');
   try {
     const { data, error } = await supabaseClient
@@ -352,6 +395,7 @@ async function pullAllFromCloud() {
       .select('id, title, tree, open, updated_at')
       .order('updated_at', { ascending: false });
     if (error) throw error;
+    if (!supabaseClient) return;
     if (Array.isArray(data) && data.length > 0) {
       const prevActive = state.active;
       state.books = data.map(row => ({
@@ -370,13 +414,17 @@ async function pullAllFromCloud() {
       setStatus(`${state.books.length} کتابیں کلاؤڈ سے تازہ کر دی گئیں۔`);
     } else {
       setBadge('saving', 'پہلی اپ لوڈ…');
-      for (const b of state.books) await pushBookToCloud(b);
+      for (const b of state.books) await pushBookToCloud(b, { silentBusy: true });
+      if (!supabaseClient) return;
       setBadge('ok', 'کلاؤڈ ✓');
       setStatus('مقامی کتابیں کلاؤڈ پر منتقل کر دی گئیں۔');
     }
   } catch (err) {
+    if (!supabaseClient) return;
     setBadge('err', 'سنک خرابی');
     setStatus('کلاؤڈ سے ڈیٹا نہیں مل سکا: ' + (err.message || err));
+  } finally {
+    setSyncBusy(false);
   }
 }
 
@@ -757,6 +805,7 @@ $('renameBook').onclick = () => {
 $('deleteBook').onclick = async () => {
   const b = getBook();
   if (!confirm(`Delete book “${b.title}” from this device AND Supabase cloud?`)) return;
+  clearPendingSync();
   const delId = b.id;
   state.books = state.books.filter(x => x.id !== delId);
   if (!state.books.length) state.books.push(emptyBook('میری نئی کتاب'));
@@ -798,6 +847,8 @@ $('collapseAll').onclick = () => {
 $('pullCloud').onclick = () => pullAllFromCloud();
 $('pushCloud').onclick = () => {
   if (!supabaseClient) return setStatus('پہلے ⚙ سنک بٹن سے Supabase سیٹ کریں۔');
+  if (isSyncing) return;
+  clearPendingSync();
   pushBookToCloud(getBook());
 };
 
@@ -858,7 +909,7 @@ $('pickJson').onchange = async e => {
     state.books.push(b);
     state.active = b.id;
     searchText = ''; $('search').value = '';
-    save(); render();
+    save(false); render();
     if (supabaseClient) await pushBookToCloud(b);
   } catch (err) {
     alert('درست JSON فائل نہیں ہے۔');
@@ -876,9 +927,17 @@ $('openSettings').onclick = () => {
   $('settingsModal').classList.add('open');
 };
 $('closeSettings').onclick = () => $('settingsModal').classList.remove('open');
+$('settingsModal').addEventListener('click', e => {
+  if (e.target === $('settingsModal')) $('settingsModal').classList.remove('open');
+});
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') $('settingsModal').classList.remove('open');
+});
 $('clearSb').onclick = () => {
+  clearPendingSync();
   localStorage.removeItem(SB_CFG_KEY);
   supabaseClient = null;
+  setSyncBusy(false);
   setBadge('', 'مقامی');
   $('settingsModal').classList.remove('open');
   setStatus('Supabase منقطع کر دیا گیا۔ نوٹس اب صرف مقامی طور پر محفوظ ہوں گے۔');
@@ -891,8 +950,17 @@ $('saveSettings').onclick = async () => {
     $('sbTestMsg').textContent = 'Please enter both Project URL and Key.';
     return;
   }
+  if (!/^https?:\/\//i.test(url)) {
+    $('sbTestMsg').style.color = '#aa3139';
+    $('sbTestMsg').textContent = 'Please enter a valid http(s) Project URL.';
+    return;
+  }
   localStorage.setItem(SB_CFG_KEY, JSON.stringify({ url, key }));
-  initSupabase();
+  if (!initSupabase()) {
+    $('sbTestMsg').style.color = '#aa3139';
+    $('sbTestMsg').textContent = 'Could not initialize Supabase client. Check your URL and Key.';
+    return;
+  }
   $('settingsModal').classList.remove('open');
   await pullAllFromCloud();
 };
